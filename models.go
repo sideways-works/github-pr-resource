@@ -95,6 +95,8 @@ type PullRequest struct {
 	Tip                 CommitObject
 	ApprovedReviewCount int
 	Labels              []LabelObject
+	// ReadyAt is when the pull request was last marked ready for review, zero if never.
+	ReadyAt githubv4.DateTime
 }
 
 // PullRequestObject represents the GraphQL commit node.
@@ -115,6 +117,7 @@ type PullRequestObject struct {
 	State             githubv4.PullRequestState
 	ClosedAt          githubv4.DateTime
 	MergedAt          githubv4.DateTime
+	CreatedAt         githubv4.DateTime
 	Author            Actor
 }
 
@@ -123,9 +126,17 @@ type Actor struct {
 }
 
 // UpdatedDate returns the last time a PR was updated, either by commit
-// or being closed/merged.
+// or being closed/merged. An open pull request counts as updated when it
+// was opened or marked ready for review too: its tip may be older than the
+// last version check saw (a draft marked ready, a branch pushed long before
+// its pull request was opened), and check would otherwise never emit it.
 func (p *PullRequest) UpdatedDate() githubv4.DateTime {
 	date := p.Tip.CommittedDate
+	for _, d := range []githubv4.DateTime{p.CreatedAt, p.ReadyAt} {
+		if d.Time.After(date.Time) {
+			date = d
+		}
+	}
 	switch p.State {
 	case githubv4.PullRequestStateClosed:
 		date = p.ClosedAt

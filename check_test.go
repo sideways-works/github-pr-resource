@@ -2,6 +2,7 @@ package resource_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/shurcooL/githubv4"
 	"github.com/stretchr/testify/assert"
@@ -607,6 +608,40 @@ func TestIsInsidePath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A pull request whose tip is older than the last version is ordered by when it was opened or marked
+// ready for review, when that came later: ordered by its tip, it sorted before versions already built,
+// and a job that triggers on every version never ran it.
+func TestCheckOrdersAPullRequestOpenedOrMarkedReadyAfterTheLastVersion(t *testing.T) {
+	now := time.Now()
+	last := createTestPR(1, "master", "anonymous", false, false, 0, nil, false, githubv4.PullRequestStateOpen)
+	last.Tip.CommittedDate = githubv4.DateTime{Time: now.Add(-time.Hour)}
+
+	readied := createTestPR(2, "master", "anonymous", false, false, 0, nil, false, githubv4.PullRequestStateOpen)
+	readied.Tip.CommittedDate = githubv4.DateTime{Time: now.Add(-48 * time.Hour)}
+	readied.CreatedAt = githubv4.DateTime{Time: now.Add(-24 * time.Hour)}
+	readied.ReadyAt = githubv4.DateTime{Time: now.Add(-time.Minute)}
+
+	opened := createTestPR(3, "master", "anonymous", false, false, 0, nil, false, githubv4.PullRequestStateOpen)
+	opened.Tip.CommittedDate = githubv4.DateTime{Time: now.Add(-2 * time.Hour)}
+	opened.CreatedAt = githubv4.DateTime{Time: now.Add(-2 * time.Minute)}
+
+	untouched := createTestPR(4, "master", "anonymous", false, false, 0, nil, false, githubv4.PullRequestStateOpen)
+	untouched.Tip.CommittedDate = githubv4.DateTime{Time: now.Add(-3 * time.Hour)}
+	untouched.CreatedAt = githubv4.DateTime{Time: now.Add(-3 * time.Hour)}
+
+	github := new(fakes.FakeGithub)
+	github.ListPullRequestsReturns([]*resource.PullRequest{last, readied, opened, untouched}, nil)
+
+	output, err := resource.Check(resource.CheckRequest{
+		Source:  resource.Source{Repository: "itsdalmo/test-repository", AccessToken: "oauthtoken"},
+		Version: resource.NewVersion(last),
+	}, github)
+	want := resource.CheckResponse{resource.NewVersion(untouched), resource.NewVersion(last), resource.NewVersion(opened), resource.NewVersion(readied)}
+	if assert.NoError(t, err) {
+		assert.Equal(t, want, output)
 	}
 }
 

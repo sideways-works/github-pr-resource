@@ -127,6 +127,13 @@ func (m *GithubClient) ListPullRequests(prStates []githubv4.PullRequestState) ([
 								}
 							}
 						} `graphql:"labels(first:$labelsFirst)"`
+						TimelineItems struct {
+							Nodes []struct {
+								ReadyForReviewEvent struct {
+									CreatedAt githubv4.DateTime
+								} `graphql:"... on ReadyForReviewEvent"`
+							}
+						} `graphql:"timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT])"`
 					}
 				}
 				PageInfo struct {
@@ -166,12 +173,18 @@ func (m *GithubClient) ListPullRequests(prStates []githubv4.PullRequestState) ([
 				labels = append(labels, l.Node.LabelObject)
 			}
 
+			var readyAt githubv4.DateTime
+			for _, e := range p.Node.TimelineItems.Nodes {
+				readyAt = e.ReadyForReviewEvent.CreatedAt
+			}
+
 			for _, c := range p.Node.Commits.Edges {
 				response = append(response, &PullRequest{
 					PullRequestObject:   p.Node.PullRequestObject,
 					Tip:                 c.Node.Commit,
 					ApprovedReviewCount: numApprovals,
 					Labels:              labels,
+					ReadyAt:             readyAt,
 				})
 			}
 		}
