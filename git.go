@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -150,11 +151,16 @@ func (g *GitClient) Fetch(uri string, prNumber int, depth int, submodules bool) 
 	}
 	cmd := g.command("git", args...)
 
-	// Discard output to have zero chance of logging the access token.
+	// Never print git's output, to have zero chance of logging the access token; it is only
+	// searched for a head ref the remote doesn't have.
+	var stderr bytes.Buffer
 	cmd.Stdout = ioutil.Discard
-	cmd.Stderr = ioutil.Discard
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
+		if strings.Contains(stderr.String(), "couldn't find remote ref") {
+			return fmt.Errorf("fetch failed: the remote has no pull/%d/head; a new commit on the pull request makes GitHub write it again: %s", prNumber, err)
+		}
 		return fmt.Errorf("fetch failed: %s", err)
 	}
 	return nil
